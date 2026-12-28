@@ -1,0 +1,51 @@
+---
+- name: Configure web server and deploy the app
+  hosts: web
+  become: true
+  gather_facts: false
+
+  vars:
+    app_image: "nginx:latest"   # replace with your project 1 Docker image
+    container_port: 80          # Tomcat / Spring Boot images usually use 8080
+
+  tasks:
+    - name: Wait until SSH is ready
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Wait for first-boot setup to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+
+    - name: Install Docker
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - python3-docker
+        state: present
+        update_cache: true
+
+    - name: Start Docker and enable it on boot
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Run the application container
+      community.docker.docker_container:
+        name: webapp
+        image: "{{ app_image }}"
+        state: started
+        restart_policy: unless-stopped
+        pull: true
+        published_ports:
+          - "80:{{ container_port }}"
+
+    - name: Check that the app answers
+      ansible.builtin.uri:
+        url: http://localhost
+        status_code: 200
+      register: result
+      until: result.status == 200
+      retries: 10
+      delay: 6
